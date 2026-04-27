@@ -1,0 +1,3 @@
+import { useState } from 'react';
+import api from '../../services/api';
+export default function Triage(){const [text,setText]=useState('');const [res,setRes]=useState(null);const submit=()=>api.post('/triage/analyze',{issueDescription:text}).then(r=>setRes(r.data));return <div className='p-6'><h1 className='text-2xl font-bold mb-3'>AI Triage</h1><textarea className='border p-2 w-full' rows='5' value={text} onChange={e=>setText(e.target.value)} /><button className='mt-2 px-4 py-2 bg-blue-600 text-white rounded' onClick={submit}>Analyze</button><pre>{JSON.stringify(res,null,2)}</pre></div>}

@@ -106,7 +106,7 @@ function NavProvider({children}){
     window.scrollTo(0,0);
   },[]);
   const getParams=useCallback(()=>paramsRef.current,[]);
-  return<NavCtx.Provider value={{page,go,getParams}}>{children}</NavCtx.Provider>;
+  return<NavCtx.Provider value={{page,go,getParams,params:paramsRef.current}}>{children}</NavCtx.Provider>;
 }
 const useNav=()=>useContext(NavCtx);
 
@@ -129,7 +129,27 @@ function useApi(){
 }
 
 /* ─── DATA HOOK: calls api fn once, re-calls on reload() ─── */
-function useData(fn){
+// function useData(fn){
+//   const[data,setData]=useState(null);
+//   const[loading,setLoading]=useState(true);
+//   const[error,setError]=useState(null);
+//   const[tick,setTick]=useState(0);
+//   const reload=useCallback(()=>setTick(t=>t+1),[]);
+//   const ref=useRef(fn);
+//   ref.current=fn; /* always latest fn, no stale closure */
+//   useEffect(()=>{
+//     let alive=true;
+//     setLoading(true);setError(null);
+//     ref.current()
+//       .then(d=>{if(alive)setData(d);})
+//       .catch(e=>{if(alive)setError(e.message);})
+//       .finally(()=>{if(alive)setLoading(false);});
+//     return()=>{alive=false;};
+//   },[tick]);
+//   return{data,loading,error,reload};
+// }
+
+function useData(fn,deps=[]){
   const[data,setData]=useState(null);
   const[loading,setLoading]=useState(true);
   const[error,setError]=useState(null);
@@ -139,13 +159,14 @@ function useData(fn){
   ref.current=fn; /* always latest fn, no stale closure */
   useEffect(()=>{
     let alive=true;
-    setLoading(true);setError(null);
+    setLoading(true);setError(null);//setData(null);
     ref.current()
       .then(d=>{if(alive)setData(d);})
-      .catch(e=>{if(alive)setError(e.message);})
+      .catch(e=>{if(alive){setError(e.message);setData(null);}})
       .finally(()=>{if(alive)setLoading(false);});
     return()=>{alive=false;};
-  },[tick]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[tick,...deps]);
   return{data,loading,error,reload};
 }
 
@@ -634,17 +655,19 @@ function CaseDetail(){
   const fileRef=useRef(null);const[docType,setDocType]=useState("PETITION");const[docDesc,setDocDesc]=useState("");
 
   /* GET /cases/{id} → ApiResponse<CaseResponse> → CaseResponse */
-  const{data:c,loading,error,reload:reloadCase}=useData(()=>caseId?api(`/cases/${caseId}`):Promise.resolve(null));
-  /* GET /documents/case/{id} → ApiResponse<List<Document>> → List */
-  const{data:docs,reload:reloadDocs}=useData(()=>caseId?api(`/documents/case/${caseId}`):Promise.resolve([]));
+const{data:c,loading,error,reload:reloadCase}=useData(()=>caseId?api(`/cases/${caseId}`):Promise.resolve(null),[caseId]);  /* GET /documents/case/{id} → ApiResponse<List<Document>> → List */
+  // const{data:docs,reload:reloadDocs}=useData(()=>caseId?api(`/documents/case/${caseId}`):Promise.resolve([]));
   /* GET /hearings/case/{id} → ApiResponse<List<HearingSchedule>> → List */
-  const{data:hrs}=useData(()=>caseId?api(`/hearings/case/${caseId}`):Promise.resolve([]));
+  // const{data:hrs}=useData(()=>caseId?api(`/hearings/case/${caseId}`):Promise.resolve([]));
   /* GET /adjournments/case/{id} → ApiResponse<List<AdjournmentResponse>> → List */
-  const{data:adjs,reload:reloadAdj}=useData(()=>caseId?api(`/adjournments/case/${caseId}`):Promise.resolve([]));
+  const{data:docs,reload:reloadDocs}=useData(()=>caseId?api(`/documents/case/${caseId}`):Promise.resolve([]),[caseId]);
+  const{data:hrs}=useData(()=>caseId?api(`/hearings/case/${caseId}`):Promise.resolve([]),[caseId]);
+  const{data:adjs,reload:reloadAdj}=useData(()=>caseId?api(`/adjournments/case/${caseId}`):Promise.resolve([]),[caseId]);
 
   if(!caseId)return<Layout><div className="empty card" style={{padding:60,margin:20}}><Icon n="alert" size={40} color="#DC2626"/><h3>No case selected</h3><button className="btn btn-navy" style={{marginTop:10}} onClick={()=>go("my-cases")}>Go to My Cases</button></div></Layout>;
   if(loading)return<Layout><div style={{display:"flex",justifyContent:"center",padding:80}}><Spin size={36}/></div></Layout>;
   if(error||!c)return<Layout><div className="empty card" style={{padding:60,margin:20}}><Icon n="alert" size={40} color="#DC2626"/><h3>Case not found</h3><button className="btn btn-navy" style={{marginTop:10}} onClick={()=>go("my-cases")}>Go to My Cases</button></div></Layout>;
+  if(error)return<Layout><div className="empty card" style={{padding:60,margin:20}}><Icon n="alert" size={40} color="#DC2626"/><h3>Error loading case</h3><p style={{fontSize:12}}>{error}</p><button className="btn btn-navy" style={{marginTop:10}} onClick={()=>go("my-cases")}>Go to My Cases</button></div></Layout>;  if(!c)return<Layout><div className="empty card" style={{padding:60,margin:20}}><Icon n="alert" size={40} color="#DC2626"/><h3>Case not found</h3><button className="btn btn-navy" style={{marginTop:10}} onClick={()=>go("my-cases")}>Go to My Cases</button></div></Layout>;
 
   const docList=Array.isArray(docs)?docs:[];
   const hrList=Array.isArray(hrs)?hrs:[];
@@ -735,53 +758,53 @@ function CaseDetail(){
   </Layout>);
 }
 
-/* Judge Dashboard */
-function JudgeDash(){
-  const api=useApi();const{go}=useNav();const{user}=useAuth();
-  /* GET /dashboard/judge → ApiResponse<JudgeDashboard> → JudgeDashboard */
-  const{data,loading}=useData(()=>api("/dashboard/judge"));
-  if(loading)return<Layout><div style={{display:"flex",justifyContent:"center",padding:80}}><Spin size={36}/></div></Layout>;
-  return(<Layout>
-    <PageTitle title="Judge Dashboard" sub={`${user?.fullName} — ${new Date().toDateString()}`} right={[<button key="c" className="btn btn-navy btn-sm" onClick={()=>go("cause-list")}><Icon n="award" size={13}/> Full Cause List</button>]}/>
-    {(data?.abuseAdjournmentFlags||0)>0&&(<div style={{background:"#FEF2F2",border:"1px solid #FECACA",borderRadius:11,padding:13,marginBottom:16,display:"flex",alignItems:"center",gap:11}}>
-      <Icon n="alert" size={18} color="#DC2626"/>
-      <div style={{flex:1}}><div style={{fontWeight:700,color:"#DC2626",fontSize:13}}>⚠️ {data.abuseAdjournmentFlags} Adjournment Abuse Alert{data.abuseAdjournmentFlags>1?"s":""} detected</div><div style={{fontSize:12,color:"#6B7280"}}>Cases exceeding maximum adjournment limit — immediate review needed</div></div>
-      <button className="btn btn-red btn-sm" onClick={()=>go("flagged")}>Review Now</button>
-    </div>)}
-    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12,marginBottom:20}}>
-      <StatCard icon="cases" label="Active Cases" value={data?.totalActiveCases} color="#0B1437"/>
-      <StatCard icon="cal" label="Hearings Today" value={data?.hearingsTodayCount} color="#2563EB"/>
-      <StatCard icon="clock" label="Pending Adj." value={data?.pendingAdjournmentRequests} color="#D97706"/>
-      <StatCard icon="alert" label="Abuse Flags" value={data?.abuseAdjournmentFlags} color="#DC2626"/>
-      <StatCard icon="check" label="Disposed/Month" value={data?.disposedThisMonth} color="#059669"/>
-    </div>
-    <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:16}}>
-      <div className="card" style={{padding:18}}>
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}><h3 style={{fontSize:14,fontWeight:700}}>Today\'s Cause List (Top Priority)</h3><button className="btn btn-ghost btn-sm" style={{color:"#2563EB"}} onClick={()=>go("cause-list")}>Full List →</button></div>
-        <div className="table-wrap" style={{borderRadius:8}}><table>
-          <thead><tr><th>#</th><th>Case No.</th><th>Title</th><th>Priority</th><th>Hearing</th><th></th></tr></thead>
-          <tbody>{data?.todaysCauseList?.length?data.todaysCauseList.slice(0,8).map((c,i)=><tr key={c.id||i}><td style={{fontWeight:700,color:"#9CA3AF",fontSize:13}}>{i+1}</td><td style={{fontFamily:"'DM Mono',monospace",fontSize:11,color:"#2563EB"}}>{c.caseNumber}</td><td style={{fontSize:12,maxWidth:150}}>{(c.title||"").slice(0,34)}{c.isUrgent&&<span className="badge b-red" style={{marginLeft:5,fontSize:9}}>URGENT</span>}</td><td><PriorityBadge level={c.priorityLevel}/></td><td style={{fontSize:11}}>{c.nextHearingDate||"—"}</td><td>{c.id&&<button className="btn btn-ghost btn-sm" onClick={()=>go("case-detail",{caseId:c.id})}><Icon n="eye" size={13}/></button>}</td></tr>):<tr><td colSpan={6}><div className="empty" style={{padding:18}}><p>No cases assigned yet</p></div></td></tr>}</tbody>
-        </table></div>
-      </div>
-      <div style={{display:"flex",flexDirection:"column",gap:14}}>
-        <div className="card" style={{padding:18}}>
-          <h3 style={{fontSize:13,fontWeight:700,marginBottom:10}}>🔴 Urgent Cases</h3>
-          {data?.urgentCases?.length?data.urgentCases.slice(0,4).map(c=><div key={c.id} style={{padding:"7px 0",borderBottom:"1px solid #F3F4F6",cursor:"pointer"}} onClick={()=>c.id&&go("case-detail",{caseId:c.id})}><div style={{fontSize:12,fontWeight:600,color:"#0B1437"}}>{(c.title||"").slice(0,36)}</div><div style={{fontSize:10,color:"#9CA3AF",marginTop:2,fontFamily:"'DM Mono',monospace"}}>{c.caseNumber}</div></div>):<div style={{fontSize:12,color:"#059669"}}>✓ No urgent cases</div>}
-        </div>
-        <div className="card" style={{padding:18}}>
-          <h3 style={{fontSize:13,fontWeight:700,marginBottom:10}}>Cases by Status</h3>
-          {data?.casesByStatus&&Object.keys(data.casesByStatus).length?Object.entries(data.casesByStatus).slice(0,6).map(([s,n])=><div key={s} style={{display:"flex",justifyContent:"space-between",padding:"5px 0"}}><span style={{fontSize:11,color:"#6B7280"}}>{s.replace(/_/g," ")}</span><span style={{fontSize:12,fontWeight:700,color:"#0B1437"}}>{n}</span></div>):<div style={{fontSize:12,color:"#9CA3AF"}}>No data yet</div>}
-        </div>
-      </div>
-    </div>
-  </Layout>);
-}
+// /* Judge Dashboard */
+// function JudgeDash(){
+//   const api=useApi();const{go}=useNav();const{user}=useAuth();
+//   /* GET /dashboard/judge → ApiResponse<JudgeDashboard> → JudgeDashboard */
+//   const{data,loading}=useData(()=>api("/dashboard/judge"));
+//   if(loading)return<Layout><div style={{display:"flex",justifyContent:"center",padding:80}}><Spin size={36}/></div></Layout>;
+//   return(<Layout>
+//     <PageTitle title="Judge Dashboard" sub={`${user?.fullName} — ${new Date().toDateString()}`} right={[<button key="c" className="btn btn-navy btn-sm" onClick={()=>go("/cause-list")}><Icon n="award" size={13}/> Full Cause List</button>]}/>
+//     {(data?.abuseAdjournmentFlags||0)>0&&(<div style={{background:"#FEF2F2",border:"1px solid #FECACA",borderRadius:11,padding:13,marginBottom:16,display:"flex",alignItems:"center",gap:11}}>
+//       <Icon n="alert" size={18} color="#DC2626"/>
+//       <div style={{flex:1}}><div style={{fontWeight:700,color:"#DC2626",fontSize:13}}>⚠️ {data.abuseAdjournmentFlags} Adjournment Abuse Alert{data.abuseAdjournmentFlags>1?"s":""} detected</div><div style={{fontSize:12,color:"#6B7280"}}>Cases exceeding maximum adjournment limit — immediate review needed</div></div>
+//       <button className="btn btn-red btn-sm" onClick={()=>go("flagged")}>Review Now</button>
+//     </div>)}
+//     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12,marginBottom:20}}>
+//       <StatCard icon="cases" label="Active Cases" value={data?.totalActiveCases} color="#0B1437"/>
+//       <StatCard icon="cal" label="Hearings Today" value={data?.hearingsTodayCount} color="#2563EB"/>
+//       <StatCard icon="clock" label="Pending Adj." value={data?.pendingAdjournmentRequests} color="#D97706"/>
+//       <StatCard icon="alert" label="Abuse Flags" value={data?.abuseAdjournmentFlags} color="#DC2626"/>
+//       <StatCard icon="check" label="Disposed/Month" value={data?.disposedThisMonth} color="#059669"/>
+//     </div>
+//     <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:16}}>
+//       <div className="card" style={{padding:18}}>
+//         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}><h3 style={{fontSize:14,fontWeight:700}}>Today\'s Cause List (Top Priority)</h3><button className="btn btn-ghost btn-sm" style={{color:"#2563EB"}} onClick={()=>go("cause-list")}>Full List →</button></div>
+//         <div className="table-wrap" style={{borderRadius:8}}><table>
+//           <thead><tr><th>#</th><th>Case No.</th><th>Title</th><th>Priority</th><th>Hearing</th><th></th></tr></thead>
+//           <tbody>{data?.todaysCauseList?.length?data.todaysCauseList.slice(0,8).map((c,i)=><tr key={c.id||i}><td style={{fontWeight:700,color:"#9CA3AF",fontSize:13}}>{i+1}</td><td style={{fontFamily:"'DM Mono',monospace",fontSize:11,color:"#2563EB"}}>{c.caseNumber}</td><td style={{fontSize:12,maxWidth:150}}>{(c.title||"").slice(0,34)}{c.isUrgent&&<span className="badge b-red" style={{marginLeft:5,fontSize:9}}>URGENT</span>}</td><td><PriorityBadge level={c.priorityLevel}/></td><td style={{fontSize:11}}>{c.nextHearingDate||"—"}</td><td>{c.id&&<button className="btn btn-ghost btn-sm" onClick={()=>go("case-detail",{caseId:c.id})}><Icon n="eye" size={13}/></button>}</td></tr>):<tr><td colSpan={6}><div className="empty" style={{padding:18}}><p>No cases assigned yet</p></div></td></tr>}</tbody>
+//         </table></div>
+//       </div>
+//       <div style={{display:"flex",flexDirection:"column",gap:14}}>
+//         <div className="card" style={{padding:18}}>
+//           <h3 style={{fontSize:13,fontWeight:700,marginBottom:10}}>🔴 Urgent Cases</h3>
+//           {data?.urgentCases?.length?data.urgentCases.slice(0,4).map(c=><div key={c.id} style={{padding:"7px 0",borderBottom:"1px solid #F3F4F6",cursor:"pointer"}} onClick={()=>c.id&&go("case-detail",{caseId:c.id})}><div style={{fontSize:12,fontWeight:600,color:"#0B1437"}}>{(c.title||"").slice(0,36)}</div><div style={{fontSize:10,color:"#9CA3AF",marginTop:2,fontFamily:"'DM Mono',monospace"}}>{c.caseNumber}</div></div>):<div style={{fontSize:12,color:"#059669"}}>✓ No urgent cases</div>}
+//         </div>
+//         <div className="card" style={{padding:18}}>
+//           <h3 style={{fontSize:13,fontWeight:700,marginBottom:10}}>Cases by Status</h3>
+//           {data?.casesByStatus&&Object.keys(data.casesByStatus).length?Object.entries(data.casesByStatus).slice(0,6).map(([s,n])=><div key={s} style={{display:"flex",justifyContent:"space-between",padding:"5px 0"}}><span style={{fontSize:11,color:"#6B7280"}}>{s.replace(/_/g," ")}</span><span style={{fontSize:12,fontWeight:700,color:"#0B1437"}}>{n}</span></div>):<div style={{fontSize:12,color:"#9CA3AF"}}>No data yet</div>}
+//         </div>
+//       </div>
+//     </div>
+//   </Layout>);
+// }
 
 /* Cause List — GET /dashboard/cause-list → ApiResponse<List<CauseListEntry>> → List */
 function CauseList(){
   const api=useApi();const{go}=useNav();
   const[date,setDate]=useState(new Date().toISOString().split("T")[0]);
-  const{data,loading}=useData(()=>api(`/dashboard/cause-list?date=${date}`));
+  const{data,loading}=useData(()=>api(`/dashboard/cause-list?date=${date}`),[date]);
   const list=Array.isArray(data)?data:[];
   return(<Layout>
     <PageTitle title="Daily Cause List" sub="AI-prioritized — highest priority cases heard first" right={[<input key="d" className="inp" type="date" value={date} onChange={e=>setDate(e.target.value)} style={{width:150}}/>]}/>
@@ -848,6 +871,217 @@ function Flagged(){
   </Layout>);
 }
 
+/* Judge Dashboard */
+function JudgeDash(){
+  const api = useApi();
+  const { go } = useNav();
+  const { user } = useAuth();
+
+  const { data: res, loading } = useData(() => api("/dashboard/judge"));
+
+  // IMPORTANT FIX
+  const data = res?.data || res || {};
+
+  if (loading) {
+    return (
+      <Layout>
+        <div style={{display:"flex",justifyContent:"center",padding:80}}>
+          <Spin size={36}/>
+        </div>
+      </Layout>
+    );
+  }
+
+  return (
+    <Layout>
+      <PageTitle
+        title="Judge Dashboard"
+        sub={`${user?.fullName} — ${new Date().toDateString()}`}
+        right={[
+          <button
+            key="c"
+            className="btn btn-navy btn-sm"
+            onClick={() => go("/cause-list")}
+          >
+            <Icon n="award" size={13}/> Full Cause List
+          </button>
+        ]}
+      />
+
+      {(data.abuseAdjournmentFlags || 0) > 0 && (
+        <div style={{
+          background:"#FEF2F2",
+          border:"1px solid #FECACA",
+          borderRadius:11,
+          padding:13,
+          marginBottom:16,
+          display:"flex",
+          alignItems:"center",
+          gap:11
+        }}>
+          <Icon n="alert" size={18} color="#DC2626"/>
+
+          <div style={{flex:1}}>
+            <div style={{fontWeight:700,color:"#DC2626",fontSize:13}}>
+              ⚠️ {data.abuseAdjournmentFlags} Adjournment Abuse Alert
+              {data.abuseAdjournmentFlags > 1 ? "s" : ""} detected
+            </div>
+
+            <div style={{fontSize:12,color:"#6B7280"}}>
+              Cases exceeding maximum adjournment limit — immediate review needed
+            </div>
+          </div>
+
+          <button
+            className="btn btn-red btn-sm"
+            onClick={() => go("flagged")}
+          >
+            Review Now
+          </button>
+        </div>
+      )}
+
+      {/* Stats */}
+      <div style={{
+        display:"grid",
+        gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",
+        gap:12,
+        marginBottom:20
+      }}>
+        <StatCard icon="cases" label="Active Cases" value={data.totalActiveCases || 0} color="#0B1437"/>
+        <StatCard icon="cal" label="Hearings Today" value={data.hearingsTodayCount || 0} color="#2563EB"/>
+        <StatCard icon="clock" label="Pending Adj." value={data.pendingAdjournmentRequests || 0} color="#D97706"/>
+        <StatCard icon="alert" label="Abuse Flags" value={data.abuseAdjournmentFlags || 0} color="#DC2626"/>
+        <StatCard icon="check" label="Disposed/Month" value={data.disposedThisMonth || 0} color="#059669"/>
+      </div>
+
+      <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:16}}>
+
+        {/* Cause List */}
+        <div className="card" style={{padding:18}}>
+          <div style={{
+            display:"flex",
+            justifyContent:"space-between",
+            alignItems:"center",
+            marginBottom:12
+          }}>
+            <h3 style={{fontSize:14,fontWeight:700}}>
+              Today's Cause List
+            </h3>
+
+            <button
+              className="btn btn-ghost btn-sm"
+              style={{color:"#2563EB"}}
+              onClick={() => go("cause-list")}
+            >
+              Full List →
+            </button>
+          </div>
+
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Case No.</th>
+                  <th>Title</th>
+                  <th>Priority</th>
+                  <th>Hearing</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {data.todaysCauseList?.length ? (
+                  data.todaysCauseList.slice(0,8).map((c,i)=>(
+                    <tr key={c.id || i}>
+                      <td>{i+1}</td>
+                      <td>{c.caseNumber}</td>
+                      <td>{c.title}</td>
+                      <td><PriorityBadge level={c.priorityLevel}/></td>
+                      <td>{c.nextHearingDate || "—"}</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={5}>
+                      <div className="empty" style={{padding:20}}>
+                        No cases assigned yet
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Side Panels */}
+        <div style={{display:"flex",flexDirection:"column",gap:14}}>
+
+          {/* Urgent Cases */}
+          <div className="card" style={{padding:18}}>
+            <h3 style={{fontSize:13,fontWeight:700,marginBottom:10}}>
+              🔴 Urgent Cases
+            </h3>
+
+            {data.urgentCases?.length ? (
+              data.urgentCases.slice(0,4).map(c=>(
+                <div
+                  key={c.id}
+                  style={{
+                    padding:"7px 0",
+                    borderBottom:"1px solid #F3F4F6",
+                    cursor:"pointer"
+                  }}
+                  onClick={()=>go("case-detail",{caseId:c.id})}
+                >
+                  <div style={{fontSize:12,fontWeight:600}}>
+                    {c.title}
+                  </div>
+                  <div style={{fontSize:10,color:"#9CA3AF"}}>
+                    {c.caseNumber}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div style={{fontSize:12,color:"#059669"}}>
+                ✓ No urgent cases
+              </div>
+            )}
+          </div>
+
+          {/* Cases by Status */}
+          <div className="card" style={{padding:18}}>
+            <h3 style={{fontSize:13,fontWeight:700,marginBottom:10}}>
+              Cases by Status
+            </h3>
+
+            {data.casesByStatus &&
+            Object.keys(data.casesByStatus).length ? (
+              Object.entries(data.casesByStatus).map(([k,v])=>(
+                <div
+                  key={k}
+                  style={{
+                    display:"flex",
+                    justifyContent:"space-between",
+                    padding:"5px 0"
+                  }}
+                >
+                  <span>{k.replace(/_/g," ")}</span>
+                  <b>{v}</b>
+                </div>
+              ))
+            ) : (
+              <div>No data yet</div>
+            )}
+          </div>
+
+        </div>
+      </div>
+    </Layout>
+  );
+}
+
 /* Admin Dashboard — GET /dashboard/admin → ApiResponse<AdminDashboard> */
 function AdminDash(){
   const api=useApi();const{go}=useNav();
@@ -881,7 +1115,8 @@ function AdminDash(){
 /* All Cases (Admin) — GET /cases?size=100 → ApiResponse<Page<CaseResponse>> */
 function AllCases(){
   const api=useApi();const{go}=useNav();const[q,setQ]=useState("");const[sf,setSf]=useState("");
-  const{data,loading}=useData(()=>api(`/cases?${sf?`status=${sf}&`:""}size=100&page=0`));
+  // const{data,loading}=useData(()=>api(`/cases?${sf?`status=${sf}&`:""}size=100&page=0`));
+  const{data,loading}=useData(()=>api(`/cases?${sf?`status=${sf}&`:""}size=100&page=0`),[sf]);
   const cases=(data?.content||[]).filter(c=>!q||(c.title||"").toLowerCase().includes(q.toLowerCase())||(c.caseNumber||"").toLowerCase().includes(q.toLowerCase()));
   return(<Layout>
     <PageTitle title="All Cases" sub={`${cases.length} cases`}/>
@@ -898,13 +1133,405 @@ function AllCases(){
   </Layout>);
 }
 
+/* =========================================================
+   ADMIN DASHBOARD
+   GET /dashboard/admin → ApiResponse<AdminDashboard>
+========================================================= */
+// function AdminDash() {
+//   const api = useApi();
+//   const { data, loading } = useData(() => api("/dashboard/admin"));
+
+//   /* unwrap ApiResponse */
+//   const dash = data?.data || {};
+
+//   if (loading) {
+//     return (
+//       <Layout>
+//         <div style={{ display: "flex", justifyContent: "center", padding: 80 }}>
+//           <Spin size={36} />
+//         </div>
+//       </Layout>
+//     );
+//   }
+
+//   return (
+//     <Layout>
+//       <PageTitle
+//         title="Admin Dashboard"
+//         sub="System-wide analytics and management"
+//       />
+
+//       {/* Top Cards */}
+//       <div
+//         style={{
+//           display: "grid",
+//           gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))",
+//           gap: 12,
+//           marginBottom: 20,
+//         }}
+//       >
+//         <StatCard icon="cases" label="Total Cases" value={dash.totalCases || 0} color="#0B1437" />
+//         <StatCard icon="clock" label="Active" value={dash.activeCases || 0} color="#2563EB" />
+//         <StatCard icon="check" label="Disposed" value={dash.disposedCases || 0} color="#059669" />
+//         <StatCard icon="msg" label="ODR Settled" value={dash.odrSettledCases || 0} color="#7C3AED" />
+//         <StatCard icon="zap" label="Triage Today" value={dash.triageRequestsToday || 0} color="#E07800" />
+//         <StatCard icon="alert" label="Abuse Flags" value={dash.totalAdjournmentAbuses || 0} color="#DC2626" />
+//         <StatCard icon="users" label="Total Users" value={dash.totalUsers || 0} color="#0B1437" />
+
+//         <StatCard
+//           icon="shield"
+//           label="ODR Reduction"
+//           value={
+//             dash.caseReductionPercentage != null
+//               ? `${Number(dash.caseReductionPercentage).toFixed(1)}%`
+//               : "0%"
+//           }
+//           color="#059669"
+//         />
+//       </div>
+
+//       {/* Charts */}
+//       <div
+//         style={{
+//           display: "grid",
+//           gridTemplateColumns: "1fr 1fr",
+//           gap: 16,
+//         }}
+//       >
+//         {/* Cases by Type */}
+//         <div className="card" style={{ padding: 18 }}>
+//           <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 13 }}>
+//             Cases by Type
+//           </h3>
+
+//           {dash.casesByType &&
+//           Object.keys(dash.casesByType).length > 0 ? (
+//             Object.entries(dash.casesByType)
+//               .slice(0, 8)
+//               .map(([type, count]) => (
+//                 <div key={type} style={{ marginBottom: 10 }}>
+//                   <div
+//                     style={{
+//                       display: "flex",
+//                       justifyContent: "space-between",
+//                       fontSize: 12,
+//                       marginBottom: 4,
+//                     }}
+//                   >
+//                     <span style={{ fontWeight: 600 }}>
+//                       {type.replace(/_/g, " ")}
+//                     </span>
+//                     <span style={{ color: "#6B7280" }}>{count}</span>
+//                   </div>
+
+//                   <div
+//                     style={{
+//                       height: 4,
+//                       background: "#F3F4F6",
+//                       borderRadius: 2,
+//                     }}
+//                   >
+//                     <div
+//                       style={{
+//                         height: "100%",
+//                         background: "#0B1437",
+//                         borderRadius: 2,
+//                         width: `${Math.min(
+//                           100,
+//                           (Number(count) / (dash.totalCases || 1)) * 100
+//                         )}%`,
+//                         transition: "width .4s",
+//                       }}
+//                     />
+//                   </div>
+//                 </div>
+//               ))
+//           ) : (
+//             <div style={{ fontSize: 13, color: "#9CA3AF" }}>
+//               No data yet
+//             </div>
+//           )}
+//         </div>
+
+//         {/* Cases by Status */}
+//         <div className="card" style={{ padding: 18 }}>
+//           <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 13 }}>
+//             Cases by Status
+//           </h3>
+
+//           {dash.casesByStatus &&
+//           Object.keys(dash.casesByStatus).length > 0 ? (
+//             Object.entries(dash.casesByStatus).map(([status, count]) => (
+//               <div
+//                 key={status}
+//                 style={{
+//                   display: "flex",
+//                   justifyContent: "space-between",
+//                   alignItems: "center",
+//                   padding: "8px 0",
+//                   borderBottom: "1px solid #F3F4F6",
+//                 }}
+//               >
+//                 <StatusBadge status={status} />
+//                 <span
+//                   style={{
+//                     fontSize: 14,
+//                     fontWeight: 800,
+//                     color: "#0B1437",
+//                   }}
+//                 >
+//                   {count}
+//                 </span>
+//               </div>
+//             ))
+//           ) : (
+//             <div style={{ fontSize: 13, color: "#9CA3AF" }}>
+//               No data yet
+//             </div>
+//           )}
+//         </div>
+//       </div>
+//     </Layout>
+//   );
+// }
+
+// /* =========================================================
+//    ALL CASES (ADMIN)
+//    GET /cases?size=100&page=0 → ApiResponse<Page<Case>>
+// ========================================================= */
+// function AllCases() {
+//   const api = useApi();
+//   const { go } = useNav();
+
+//   const [q, setQ] = useState("");
+//   const [sf, setSf] = useState("");
+
+//   const { data, loading } = useData(
+//     () => api(`/cases?${sf ? `status=${sf}&` : ""}size=100&page=0`),
+//     [sf]
+//   );
+//   console.log(data)
+
+//   /* unwrap ApiResponse<Page> */
+//   const pageData = data || {};
+//   const rawCases = pageData.content || [];
+
+//   const cases = rawCases.filter((c) => {
+//     const text = q.toLowerCase();
+
+//     return (
+//       !q ||
+//       (c.title || "").toLowerCase().includes(text) ||
+//       (c.caseNumber || "").toLowerCase().includes(text)
+//     );
+//   });
+
+//   return (
+//     <Layout>
+//       <PageTitle title="All Cases" sub={`${cases.length} cases`} />
+
+//       {/* Search + Filter */}
+//       <div
+//         style={{
+//           display: "flex",
+//           gap: 10,
+//           marginBottom: 13,
+//           flexWrap: "wrap",
+//         }}
+//       >
+//         <div style={{ position: "relative" }}>
+//           <Icon
+//             n="search"
+//             size={14}
+//             color="#9CA3AF"
+//             style={{
+//               position: "absolute",
+//               left: 10,
+//               top: "50%",
+//               transform: "translateY(-50%)",
+//             }}
+//           />
+
+//           <input
+//             className="inp"
+//             placeholder="Search..."
+//             value={q}
+//             onChange={(e) => setQ(e.target.value)}
+//             style={{ paddingLeft: 32, width: 220 }}
+//           />
+//         </div>
+
+//         <select
+//           className="sel"
+//           value={sf}
+//           onChange={(e) => setSf(e.target.value)}
+//           style={{ width: 190 }}
+//         >
+//           <option value="">All Statuses</option>
+
+//           {[
+//             "TRIAGE",
+//             "FILED",
+//             "HEARING_SCHEDULED",
+//             "ADJOURNED",
+//             "ODR_IN_PROGRESS",
+//             "ODR_SETTLED",
+//             "DISPOSED",
+//             "CLOSED",
+//           ].map((s) => (
+//             <option key={s} value={s}>
+//               {s}
+//             </option>
+//           ))}
+//         </select>
+//       </div>
+
+//       {/* Table */}
+//       {loading ? (
+//         <div style={{ display: "flex", justifyContent: "center", padding: 60 }}>
+//           <Spin size={32} />
+//         </div>
+//       ) : (
+//         <div className="table-wrap">
+//           <table>
+//             <thead>
+//               <tr>
+//                 <th>Case No.</th>
+//                 <th>Title</th>
+//                 <th>Type</th>
+//                 <th>Status</th>
+//                 <th>Priority</th>
+//                 <th>Petitioner</th>
+//                 <th>Judge</th>
+//                 <th>Hearing</th>
+//                 <th></th>
+//               </tr>
+//             </thead>
+
+//             <tbody>
+//               {cases.length > 0 ? (
+//                 cases.map((c) => (
+//                   <tr
+//                     key={c.id}
+//                     style={{ cursor: "pointer" }}
+//                     onClick={() =>
+//                       go("case-detail", { caseId: c.id })
+//                     }
+//                   >
+//                     <td
+//                       style={{
+//                         fontFamily: "'DM Mono', monospace",
+//                         fontSize: 11,
+//                         color: "#2563EB",
+//                       }}
+//                     >
+//                       {c.caseNumber}
+//                     </td>
+
+//                     <td
+//                       style={{
+//                         fontSize: 12,
+//                         fontWeight: 600,
+//                         maxWidth: 160,
+//                       }}
+//                     >
+//                       {(c.title || "").slice(0, 40)}
+//                     </td>
+
+//                     <td>
+//                       <span
+//                         className="badge b-blue"
+//                         style={{ fontSize: 10 }}
+//                       >
+//                         {(c.caseType || "").replace(/_/g, " ")}
+//                       </span>
+//                     </td>
+
+//                     <td>
+//                       <StatusBadge status={c.caseStatus} />
+//                     </td>
+
+//                     <td>
+//                       <PriorityBadge level={c.priorityLevel} />
+//                     </td>
+
+//                     <td style={{ fontSize: 11 }}>
+//                       {c.petitioner?.fullName || "—"}
+//                     </td>
+
+//                     <td style={{ fontSize: 11 }}>
+//                       {c.assignedJudge?.fullName || (
+//                         <span style={{ color: "#D97706" }}>
+//                           Unassigned
+//                         </span>
+//                       )}
+//                     </td>
+
+//                     <td style={{ fontSize: 11 }}>
+//                       {c.nextHearingDate || "—"}
+//                     </td>
+
+//                     <td>
+//                       <button
+//                         className="btn btn-ghost btn-sm"
+//                         onClick={(e) => {
+//                           e.stopPropagation();
+//                           go("case-detail", { caseId: c.id });
+//                         }}
+//                       >
+//                         <Icon n="eye" size={13} />
+//                       </button>
+//                     </td>
+//                   </tr>
+//                 ))
+//               ) : (
+//                 <tr>
+//                   <td colSpan={9}>
+//                     <div
+//                       className="empty"
+//                       style={{ padding: 32 }}
+//                     >
+//                       <Icon n="cases" size={34} />
+//                       <h3>No cases found</h3>
+//                     </div>
+//                   </td>
+//                 </tr>
+//               )}
+//             </tbody>
+//           </table>
+//         </div>
+//       )}
+//     </Layout>
+//   );
+// }
+
 /* Mediator Dashboard — GET /odr/mediator/sessions → ApiResponse<Page<OdrSessionResponse>> */
+// function MediatorDash(){
+//   const api=useApi();const{user}=useAuth();const{go}=useNav();
+//   const{data,loading}=useData(()=>api("/odr/mediator/sessions?size=100&page=0"));
+//   const sessions=data?.content||[];
+//   const active=sessions.filter(s=>["INITIATED","IN_PROGRESS","AWAITING_CONFIRMATION"].includes(s.status));
+//   const settled=sessions.filter(s=>s.status==="SETTLED");
 function MediatorDash(){
-  const api=useApi();const{user}=useAuth();const{go}=useNav();
-  const{data,loading}=useData(()=>api("/odr/mediator/sessions?size=100&page=0"));
-  const sessions=data?.content||[];
-  const active=sessions.filter(s=>["INITIATED","IN_PROGRESS","AWAITING_CONFIRMATION"].includes(s.status));
-  const settled=sessions.filter(s=>s.status==="SETTLED");
+  const api = useApi();
+  const {user} = useAuth();
+  const {go} = useNav();
+
+  const {data,loading,error} = useData(
+    ()=>api("/odr/mediator/sessions?size=100&page=0")
+  );
+
+  console.log("Mediator data =", data);
+
+  const page = data || {};
+  const sessions = Array.isArray(page.content) ? page.content : [];
+  const total = Number(page.totalElements || sessions.length || 0);
+
+  const active = sessions.filter(s =>
+    ["INITIATED","IN_PROGRESS","AWAITING_CONFIRMATION"].includes(s.status)
+  );
+
+  const settled = sessions.filter(s => s.status === "SETTLED");
   return(<Layout>
     <PageTitle title="Mediator Dashboard" sub={user?.fullName}/>
     <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12,marginBottom:20}}>
@@ -929,8 +1556,7 @@ function OdrDetail(){
   const api=useApi();const toast=useToast();const{getParams}=useNav();
   const{sessionId,caseId}=getParams();
   const[form,setForm]=useState({status:"",sessionNotes:"",settlementTerms:"",nextSessionAt:""});
-  const{data:s,loading,error,reload}=useData(()=>caseId?api(`/odr/case/${caseId}`):Promise.resolve(null));
-  useEffect(()=>{if(s)setForm({status:s.status||"",sessionNotes:s.sessionNotes||"",settlementTerms:s.settlementTerms||"",nextSessionAt:s.nextSessionAt?.slice(0,16)||""});},[s?.id]);// eslint-disable-line
+const{data:raw,loading,error,reload}=useData(()=>caseId?api(`/odr/case/${caseId}`):Promise.resolve(null),[caseId]); const s = raw?.data || raw; useEffect(()=>{if(s)setForm({status:s.status||"",sessionNotes:s.sessionNotes||"",settlementTerms:s.settlementTerms||"",nextSessionAt:s.nextSessionAt?.slice(0,16)||""});},[s?.id]);// eslint-disable-line
   const save=()=>{if(!s)return;api(`/odr/session/${s.id}`,{method:"PUT",body:JSON.stringify({status:form.status,sessionNotes:form.sessionNotes,settlementTerms:form.settlementTerms,nextSessionAt:form.nextSessionAt||undefined})}).then(()=>{toast("Session updated","success");reload();}).catch(e=>toast(e.message,"error"));};
   if(!caseId&&!sessionId)return<Layout><div className="empty card" style={{padding:60,margin:20}}><h3>No session selected</h3></div></Layout>;
   if(loading)return<Layout><div style={{display:"flex",justifyContent:"center",padding:80}}><Spin size={36}/></div></Layout>;

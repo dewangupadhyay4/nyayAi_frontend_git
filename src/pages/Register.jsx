@@ -1,0 +1,3 @@
+import { useState } from 'react';
+import api from '../services/api';
+export default function Register(){const [form,setForm]=useState({});const submit=()=>api.post('/auth/register',form);return <div className='p-6'><input className='border p-2 block mb-2' placeholder='Name' onChange={e=>setForm({...form,name:e.target.value})}/><input className='border p-2 block mb-2' placeholder='Email' onChange={e=>setForm({...form,email:e.target.value})}/><input className='border p-2 block mb-2' type='password' placeholder='Password' onChange={e=>setForm({...form,password:e.target.value})}/><button className='px-4 py-2 bg-black text-white' onClick={submit}>Register</button></div>}

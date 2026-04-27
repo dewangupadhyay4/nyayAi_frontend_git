@@ -1,0 +1,3 @@
+import { useEffect,useState } from 'react';
+import api from '../../services/api';
+export default function JudgeDashboard(){const [cases,setCases]=useState([]);useEffect(()=>{api.get('/dashboard/judge').then(r=>setCases(r.data)).catch(()=>{});},[]);return <div className='p-6'><h1 className='text-2xl font-bold mb-4'>Judge Dashboard</h1><ul>{cases.map((c,i)=><li key={i}>{c.title||'Case'} - {c.status||'Pending'}</li>)}</ul></div>}
